@@ -27,8 +27,8 @@
 | SQL_SHOWN | ✅ | app/streamlit_app.py |
 | FORMULA_SHOWN | ✅ | app/streamlit_app.py |
 | FREE_GIT | ✅ | .git/ |
-| METHOD_DESC | ✅ | src/transform.py |
-| METHOD_TREND | ✅ | src/agent.py |
+| METHOD_DESC | ✅ | app/streamlit_app.py |
+| METHOD_TREND | ✅ | app/streamlit_app.py |
 | METHOD_ANOMALY | ✅ | test_core.py |
 | STAT_ACTION | ✅ | src/agent.py, app/streamlit_app.py |
 | JEV_DECIDE | ✅ | app/streamlit_app.py |
