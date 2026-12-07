@@ -181,41 +181,61 @@ st.markdown(
     .card-hd-title { font-size: 14.5px; font-weight: 700; color: var(--text); letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
     .card-hd-meta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-    /* Segmented pill tabs matching Aruba Stays nav */
+    /* Segmented pill tabs matching Aruba Stays nav (Streamlit 1.68 React Aria + BaseWeb fallback) */
     div[data-testid="stTabs"] [role="tablist"],
     div[data-testid="stTabs"] [data-baseweb="tab-list"] {
-        background: var(--panel-tint) !important;
-        border: 1px solid var(--line-soft) !important;
-        border-radius: 11px !important;
-        padding: 4px 5px !important;
+        display: inline-flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        height: auto !important;
+        min-height: 0 !important;
+        background: #f1ede4 !important;
+        border: 1px solid #e6e0d4 !important;
+        border-radius: 12px !important;
+        padding: 5px !important;
         gap: 6px !important;
         width: fit-content !important;
-        margin-bottom: 12px !important;
+        margin-bottom: 14px !important;
+        box-shadow: inset 0 1px 2px rgba(22, 48, 53, .03) !important;
     }
-    div[data-testid="stTabs"] button[role="tab"],
-    div[data-testid="stTabs"] button[data-baseweb="tab"] {
+    div[data-testid="stTabs"] [data-testid="stTab"],
+    div[data-testid="stTabs"] [role="tab"] {
         background: transparent !important;
-        border: 0 !important;
+        border: 1px solid transparent !important;
         border-radius: 8px !important;
-        padding: 7px 14px !important;
+        padding: 8px 16px !important;
+        margin: 0 !important;
         color: var(--muted) !important;
         font-weight: 500 !important;
         font-size: 13px !important;
+        line-height: 1.2 !important;
         height: auto !important;
+        min-height: 0 !important;
+        cursor: pointer !important;
+        transition: background .15s ease, color .15s ease, box-shadow .15s ease !important;
     }
-    div[data-testid="stTabs"] button[role="tab"] p,
-    div[data-testid="stTabs"] button[data-baseweb="tab"] p {
+    div[data-testid="stTabs"] [data-testid="stTab"]:hover,
+    div[data-testid="stTabs"] [role="tab"]:hover {
+        background: rgba(255, 255, 255, .6) !important;
+        color: var(--text) !important;
+    }
+    div[data-testid="stTabs"] [data-testid="stTab"] p,
+    div[data-testid="stTabs"] [role="tab"] p {
         font-size: 13px !important;
         font-weight: inherit !important;
+        color: inherit !important;
         margin: 0 !important;
+        white-space: nowrap !important;
     }
-    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
-    div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+    div[data-testid="stTabs"] [data-testid="stTab"][aria-selected="true"],
+    div[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
         background: var(--panel) !important;
-        color: var(--text) !important;
+        color: #0b5d57 !important;
         font-weight: 700 !important;
-        box-shadow: 0 1px 3px rgba(22, 48, 53, .08) !important;
+        border: 1px solid #e2ddd2 !important;
+        box-shadow: 0 1px 3px rgba(22, 48, 53, .08), 0 1px 1px rgba(22, 48, 53, .04) !important;
     }
+    div[data-testid="stTabs"] .react-aria-SelectionIndicator,
     div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
     div[data-testid="stTabs"] [data-baseweb="tab-border"] {
         display: none !important;
