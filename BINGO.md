@@ -1,6 +1,6 @@
 # Bingo Card — airbnb
 
-**24/25 squares** · need 20 + all ★ core · **10 bingo line(s)** · **PASS**
+**25/25 squares** · need 20 + all ★ core · **12 bingo line(s)** · **PASS**
 
 | B | I | N | G | O |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@
 | ✅ Fake data import each minute | ✅ Data cleaned | ✅ ★ Clean data in SQLite | ✅ ★ Streamlit visualization | ✅ Live flow chart of steps |
 | ✅ SQL queries displayed | ✅ Stat formula shown | ✅ ★ FREE: project in Git | ✅ Method 1: descriptive | ✅ Method 2: trend / regression |
 | ✅ Method 3: anomaly / test | ✅ ★ Stat result triggers action | ✅ Jev System 1 decisions | ✅ MoE: models used, when, for what | ✅ Claude API key via .env |
-| ✅ Claude Routine created | ✅ Runs on GitHub Actions | ✅ Hosted on Streamlit Cloud | ⬜ 30-second Claude Motion video | ✅ Each step documented visually |
+| ✅ Claude Routine created | ✅ Runs on GitHub Actions | ✅ Hosted on Streamlit Cloud | ✅ 30-second Claude Motion video | ✅ Each step documented visually |
 
 ## Evidence
 
@@ -37,7 +37,7 @@
 | ROUTINE | ✅ | docs/ROUTINE.md |
 | GH_ACTIONS | ✅ | .github/workflows/etl.yml |
 | STREAMLIT_CLOUD | ✅ | README.md |
-| VIDEO_30S | ⬜ | — |
+| VIDEO_30S | ✅ | Aruba Turnover & Gap Pulse.mp4 |
 | DOCS | ✅ | README.md |
 | SNOWFLAKE | ⬜ | — |
 

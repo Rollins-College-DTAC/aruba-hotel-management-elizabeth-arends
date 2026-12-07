@@ -27,7 +27,9 @@ def ask(task, run_id, prompt, max_tokens=1024, dry_reply=None):
     else:
         import anthropic
 
-        client = anthropic.Anthropic()
+        ws = os.getenv("ANTHROPIC_WORKSPACE_ID")
+        headers = {"anthropic-workspace-id": ws} if ws else None
+        client = anthropic.Anthropic(default_headers=headers) if headers else anthropic.Anthropic()
         msg = client.messages.create(
             model=model,
             max_tokens=max_tokens,

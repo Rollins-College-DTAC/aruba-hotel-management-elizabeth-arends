@@ -154,7 +154,10 @@ def transform(run_id):
         "Return ONLY a JSON list of strings.\n" + json.dumps(titles),
     )
     try:
-        tags = json.loads(reply)
+        cleaned_reply = reply.strip()
+        if cleaned_reply.startswith("```"):
+            cleaned_reply = cleaned_reply.strip("`").lstrip("json").strip()
+        tags = json.loads(cleaned_reply)
         if not isinstance(tags, list) or len(tags) != len(titles):
             raise ValueError("length mismatch")
     except (json.JSONDecodeError, ValueError):

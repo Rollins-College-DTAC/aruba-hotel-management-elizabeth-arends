@@ -34,16 +34,26 @@ def _jev_request(payload):
     return r.json()
 
 
+def _parse_json(text):
+    s = (text or "").strip()
+    if s.startswith("```"):
+        s = s.strip("`").lstrip("json").strip()
+    return json.loads(s)
+
+
 def choose(run_id, question, text, options):
     """Jev Choice → {"choice": str, "confidence": float}."""
     t0 = time.time()
-    if os.getenv("JEV_API_KEY"):
-        res = _jev_request({
-            "state": {"text": text},
-            "questions": [{"type": "choice", "question": question, "options": options}],
-        })
-        _log_system1(run_id, "jev_choose", "jev-system-1", time.time() - t0, dry=False)
-        return res
+    if os.getenv("JEV_API_KEY") and os.getenv("JEV_API_URL"):
+        try:
+            res = _jev_request({
+                "state": {"text": text},
+                "questions": [{"type": "choice", "question": question, "options": options}],
+            })
+            _log_system1(run_id, "jev_choose", "jev-system-1", time.time() - t0, dry=False)
+            return res
+        except requests.RequestException as e:
+            print(f"[jev] endpoint unavailable ({e}); falling back to Claude Haiku")
 
     # Fallback: ask Haiku for the same JSON shape (note: confidence is NOT RLCD-calibrated)
     if os.getenv("ANTHROPIC_API_KEY"):
@@ -54,7 +64,7 @@ def choose(run_id, question, text, options):
             'Reply ONLY valid JSON: {"choice": ..., "confidence": 0.0-1.0}',
         )
         try:
-            out = json.loads(reply)
+            out = _parse_json(reply)
             if out.get("choice") in options:
                 _log_system1(run_id, "jev_choose", "jev-fallback-haiku", time.time() - t0, dry=False)
                 return {"choice": out["choice"], "confidence": float(out.get("confidence", 0.5))}
@@ -77,13 +87,16 @@ def choose(run_id, question, text, options):
 def yes_no(run_id, question, text, z_score=None):
     """Jev Noul → {"p_yes": float}."""
     t0 = time.time()
-    if os.getenv("JEV_API_KEY"):
-        res = _jev_request({
-            "state": {"text": text},
-            "questions": [{"type": "yes_no", "question": question}],
-        })
-        _log_system1(run_id, "jev_yes_no", "jev-system-1", time.time() - t0, dry=False)
-        return res
+    if os.getenv("JEV_API_KEY") and os.getenv("JEV_API_URL"):
+        try:
+            res = _jev_request({
+                "state": {"text": text},
+                "questions": [{"type": "yes_no", "question": question}],
+            })
+            _log_system1(run_id, "jev_yes_no", "jev-system-1", time.time() - t0, dry=False)
+            return res
+        except requests.RequestException as e:
+            print(f"[jev] endpoint unavailable ({e}); falling back to Claude Haiku")
 
     if os.getenv("ANTHROPIC_API_KEY"):
         out = choose(run_id, question, text, ["yes", "no"])

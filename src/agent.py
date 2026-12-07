@@ -59,10 +59,15 @@ def run_once(spike=None):
         f"The latest sync batch sits at z={stats['z_latest']:+.2f} against history while Jose and Miguel remain load-balanced across all 44 Eagle Beach units. "
         f"{'Gap inventory spiked past ±2σ — discounted gap pricing triggered to protect monthly revenue.' if abs(stats['z_latest']) > 2 else 'Gap pricing and monthly revenue estimates are tracking normally within ±2σ.'}"
     )
+    batch_rev = float(df["est_revenue"].sum()) if not df.empty else 0.0
+    jose_n = int((df["cleaner"] == "Jose").sum()) if not df.empty else 0
+    miguel_n = int((df["cleaner"] == "Miguel").sum()) if not df.empty else 0
+    summary_ctx = {**stats, "latest_batch_est_revenue_usd": round(batch_rev, 2), "latest_batch_jose_jobs": jose_n, "latest_batch_miguel_jobs": miguel_n}
+
     summary = ask(
         expert_task,
         run_id,
-        f"Summarize these Aruba Eagle Beach Airbnb gap-pricing, cleaner assignment, and revenue stats in 3 sentences: {stats}",
+        f"Summarize these Aruba Eagle Beach Airbnb gap-pricing, Jose/Miguel cleaner assignment, and estimated revenue stats in 3 concise sentences: {summary_ctx}",
         dry_reply=dry_summary,
     )
     with conn() as c:
