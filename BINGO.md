@@ -1,12 +1,12 @@
 # Bingo Card — airbnb
 
-**17/25 squares** · need 20 + all ★ core · **2 bingo line(s)** · **NOT YET**
+**20/25 squares** · need 20 + all ★ core · **4 bingo line(s)** · **PASS**
 
 | B | I | N | G | O |
 |---|---|---|---|---|
 | ✅ ★ Agent runs in a loop | ✅ ★ Reads data from a file | ✅ ★ TinyDB for messy / free text | ✅ File name logged | ✅ New data read at intervals |
-| ✅ Fake data import each minute | ✅ Data cleaned | ✅ ★ Clean data in SQLite | ✅ ★ Streamlit visualization | ⬜ Live flow chart of steps |
-| ⬜ SQL queries displayed | ⬜ Stat formula shown | ✅ ★ FREE: project in Git | ✅ Method 1: descriptive | ✅ Method 2: trend / regression |
+| ✅ Fake data import each minute | ✅ Data cleaned | ✅ ★ Clean data in SQLite | ✅ ★ Streamlit visualization | ✅ Live flow chart of steps |
+| ✅ SQL queries displayed | ✅ Stat formula shown | ✅ ★ FREE: project in Git | ✅ Method 1: descriptive | ✅ Method 2: trend / regression |
 | ✅ Method 3: anomaly / test | ✅ ★ Stat result triggers action | ✅ Jev System 1 decisions | ✅ MoE: models used, when, for what | ✅ Claude API key via .env |
 | ⬜ Claude Routine created | ⬜ Runs on GitHub Actions | ⬜ Hosted on Streamlit Cloud | ⬜ 30-second Claude Motion video | ⬜ Each step documented visually |
 
@@ -17,22 +17,22 @@
 | AGENT_LOOP | ✅ | app.py |
 | FILE_INGEST | ✅ | listings.py |
 | TINYDB | ✅ | src/transform.py |
-| FILENAME_LOG | ✅ | src/agent.py |
+| FILENAME_LOG | ✅ | app/streamlit_app.py |
 | INTERVAL_ETL | ✅ | app.py |
 | FAKE_DATA | ✅ | src/generate_fake_data.py |
 | CLEANING | ✅ | core.py |
 | SQLITE | ✅ | core.py |
 | STREAMLIT | ✅ | app.py |
-| FLOWCHART | ⬜ | — |
-| SQL_SHOWN | ⬜ | — |
-| FORMULA_SHOWN | ⬜ | — |
+| FLOWCHART | ✅ | app/streamlit_app.py |
+| SQL_SHOWN | ✅ | app/streamlit_app.py |
+| FORMULA_SHOWN | ✅ | app/streamlit_app.py |
 | FREE_GIT | ✅ | .git/ |
 | METHOD_DESC | ✅ | src/transform.py |
 | METHOD_TREND | ✅ | src/agent.py |
 | METHOD_ANOMALY | ✅ | test_core.py |
-| STAT_ACTION | ✅ | src/agent.py |
-| JEV_DECIDE | ✅ | src/agent.py |
-| MOE_PANEL | ✅ | src/jev_client.py, src/moe_router.py |
+| STAT_ACTION | ✅ | src/agent.py, app/streamlit_app.py |
+| JEV_DECIDE | ✅ | app/streamlit_app.py |
+| MOE_PANEL | ✅ | app/streamlit_app.py, src/moe_router.py |
 | CLAUDE_API_ENV | ✅ | .env.example, src/config.py |
 | ROUTINE | ⬜ | — |
 | GH_ACTIONS | ⬜ | — |
