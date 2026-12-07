@@ -294,20 +294,6 @@ st.markdown(
     .stat-row-title { font-size: 14px; font-weight: 700; color: var(--text); }
     .stat-row-val { font-size: 22px; font-weight: 700; color: var(--accent-hover); font-variant-numeric: tabular-nums; margin-top: 2px; }
 
-    /* Visual 5x5 Bingo Card */
-    .bingo-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; margin-bottom: 14px; }
-    .bingo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-top: 10px; }
-    @media (max-width: 780px) { .bingo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .b-cell {
-        border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px;
-        background: var(--panel-soft); font-size: 12px; display: flex; flex-direction: column;
-        justify-content: space-between; gap: 4px; min-height: 62px;
-    }
-    .b-cell.done { background: #eaf7f0; border-color: #8fd3ae; }
-    .b-cell.core { border-width: 1.6px; }
-    .b-cell b { font-size: 12px; color: var(--text); line-height: 1.25; }
-    .b-cell small { font-size: 10px; color: var(--muted); font-weight: 600; }
-
     /* Graphviz container inside white card */
     div[data-testid="stGraphVizChart"] {
         background: var(--panel) !important;
@@ -370,28 +356,6 @@ def _aruba_now():
         return t.strftime("%a %I:%M %p AST"), season
     except Exception:
         return "AST (UTC−4)", "☀ High Season"
-
-
-def _parse_bingo():
-    """Read BINGO.md for live score + 25 square grid."""
-    p = ROOT / "BINGO.md"
-    if not p.exists():
-        return 0, 0, False, []
-    txt = p.read_text(encoding="utf-8")
-    m = re.search(r"\*\*(\d+)/25 squares\*\*.*?\*\*(\d+) bingo line", txt)
-    done = int(m.group(1)) if m else 0
-    lines = int(m.group(2)) if m else 0
-    passed = "**PASS**" in txt
-    cells = []
-    for line in txt.splitlines():
-        if line.startswith("| ✅") or line.startswith("| ⬜"):
-            parts = [c.strip() for c in line.strip("|").split("|")]
-            for cell in parts:
-                is_done = cell.startswith("✅")
-                is_core = "★" in cell
-                label = cell.replace("✅", "").replace("⬜", "").replace("★", "").strip()
-                cells.append((label, is_done, is_core))
-    return done, lines, passed, cells[:25]
 
 
 def _render_html(markup):
@@ -482,7 +446,6 @@ def live():
         "SELECT ts, run_id, system_tier, task, model, input_tokens, output_tokens, latency_s, dry_run "
         "FROM model_calls ORDER BY rowid DESC LIMIT 200"
     )
-    bingo_done, bingo_lines, bingo_pass, bingo_cells = _parse_bingo()
 
     n_batches = len(batches_df)
     n_records = int(batches_df["bookings"].sum()) if not batches_df.empty else 0
@@ -523,15 +486,14 @@ def live():
             <div class="p-sub">Slope {float(stat_map.get('trend_slope', 0)):+,.0f} USD/sync</div>
           </div>
           <div class="p-card {'coral' if n_actions else ''}">
-            <div class="p-top"><span>Actions &amp; MoE</span><span>{'p_yes ' + f'{last_p_yes:.2f}' if n_actions else 'Sys 1·2'}</span></div>
-            <div class="p-val" style="{'color:#9d2820' if n_actions else ''}">{'⚡ ' if n_actions else ''}{n_actions} <small>act · {s1_cnt}J/{s2_cnt}C</small></div>
+            <div class="p-top"><span>Stat Actions</span><span>{'p_yes ' + f'{last_p_yes:.2f}' if n_actions else 'clear'}</span></div>
+            <div class="p-val" style="{'color:#9d2820' if n_actions else ''}">{'⚡ ' if n_actions else ''}{n_actions} <small>triggered</small></div>
             <div class="p-sub">{html.escape(last_act_name)}</div>
           </div>
-          <div class="p-card {'ok' if bingo_pass else ''}">
-            <div class="p-top"><span>Bingo Card</span><span>{'PASS' if bingo_pass else 'IN PROGRESS'}</span></div>
-            <div class="p-val" style="color:#15803d">{bingo_done} <small>/ 25</small></div>
-            <div class="p-sub">{bingo_lines} bingo line(s) · 7/7 core</div>
-            <div class="mini-bar"><i style="width:{int(bingo_done / 25 * 100)}%;background:#15803d"></i></div>
+          <div class="p-card">
+            <div class="p-top"><span>AI Calls (MoE)</span><span>Sys 1 · Sys 2</span></div>
+            <div class="p-val"><span style="color:#8b5103">{s1_cnt} <small>Jev</small></span> <small>·</small> <span style="color:#0d9488">{s2_cnt} <small>Claude</small></span></div>
+            <div class="p-sub">Haiku · Sonnet · Opus + Jev</div>
           </div>
         </div>"""
     )
@@ -606,7 +568,7 @@ def live():
         f"Actions & Jev ({n_actions})",
         f"Models · MoE ({s1_cnt + s2_cnt})",
         "Cleaners, Gaps & Revenue",
-        "Files, SQL & Bingo",
+        "Files & SQL",
     ])
 
     # ---------- TAB 1: Metric + 3 Statistical Methods + Formulas + SQL ----------
@@ -817,27 +779,8 @@ def live():
         )
         st.dataframe(show_query("Problem 3 — Revenue & ADR figures estimated from Airbnb iCal + listing base rates", rev_sql), use_container_width=True, hide_index=True)
 
-    # ---------- TAB 5: Files, Pipeline Run Log & Visual Bingo Card ----------
+    # ---------- TAB 5: Files & Pipeline Run Log ----------
     with tab5:
-        if bingo_cells:
-            cells_html = "".join(
-                f"<div class='b-cell {'done' if d else ''} {'core' if c else ''}'>"
-                f"<b>{'✓ ' if d else '○ '}{html.escape(lbl)}</b>"
-                f"<small>{'★ CORE' if c else 'REQUIREMENT'}</small></div>"
-                for lbl, d, c in bingo_cells
-            )
-            _render_html(
-                f"""<div class="bingo-wrap">
-                  <div class="card-hd">
-                    <div class="card-hd-title">🎯 Project Requirements Bingo Card
-                      <span class="pill {'pill-ok' if bingo_pass else 'pill-gold'}">{bingo_done}/25 · {bingo_lines} lines · {'PASS' if bingo_pass else 'IN PROGRESS'}</span>
-                    </div>
-                    <div class="card-hd-meta">Generated by <code>scripts/bingo_check.py</code></div>
-                  </div>
-                  <div class="bingo-grid">{cells_html}</div>
-                </div>"""
-            )
-
         log_sql = "SELECT run_id, step, status, filename, sql, detail, finished_at FROM pipeline_runs ORDER BY rowid DESC LIMIT 70"
         st.dataframe(show_query("Pipeline run log (powers the live Graphviz flow chart)", log_sql), use_container_width=True, hide_index=True)
 
