@@ -1,111 +1,118 @@
-"""Generate messy Aruba Eagle Beach turnover & guest check-in CSVs each cycle."""
+"""Generate authentic Airbnb iCal (.ics) feed snapshots for the 44 Aruba Eagle Beach listings.
+
+Uses Airbnb's exact RFC 5545 export format (PRODID:-//Airbnb Inc//Hosting Calendar 1.0//EN),
+including folded DESCRIPTION lines, confirmation codes (HM...), phone last-4 digits, and
+mixed Reserved stays + "Airbnb (Not available)" owner blocks.
+"""
 import csv
 import datetime as dt
 import random
+import string
 
 from .config import INCOMING, LISTINGS_CSV
 
-DATE_FMTS = ["%Y-%m-%d %H:%M", "%m/%d/%Y %I:%M %p", "%Y-%m-%dT%H:%M:%S"]
 
-CLEANER_VARIANTS = ["Jose", "jose", "JOSE", "Miguel", "miguel", "MIGUEL", " Jose "]
-
-ZONE_VARIANTS = {
-    "Eagle Beach": ["Eagle Beach", "eagle beach", "Eagle Bch", "EAGLE BEACH"],
-    "Superfood": ["Superfood", "superfood plaza", "Superfood Walk", "SUPERFOOD"],
-    "Plunge Garden": ["Plunge Garden", "plunge pool", "Plunge BBQ", "PLUNGE GARDEN"],
-}
-
-NORMAL_NOTES = [
-    "Plunge pool spotless, walked to Eagle Beach in 4 minutes!",
-    "Super clean studio and cold AC right at 3pm check-in",
-    "Loved the BBQ and hammock garden — five stars",
-    "Easy self check-in near Superfood, stocked kitchen",
-    "Fresh towels and spotless king bed, bon bini vibes",
-    "Pool view balcony was great, quick check-in",
-    "",
-    "",
-]
-
-SPIKE_NOTES = [
-    "Check-in delayed 45 min at 3pm, tile floor still wet",
-    "Sand left on patio chairs and plunge pool needed skimming",
-    "AC dripping in bedroom and trash bag not emptied before arrival",
-    "Waited outside in Aruba heat until 3:50pm for cleaner to finish",
-    "BBQ grill had grease from previous guest, kitchen counter sticky",
-    "Room not ready on time, missing beach towels",
-    "Slow turnover between guests, luggage left by door",
-]
-
-
-def _load_aruba_units():
-    """Read real unit names, rates, and zones from airbnb_listings.csv."""
-    units = []
+def _load_listings():
+    rows = []
     if LISTINGS_CSV.exists():
         with LISTINGS_CSV.open(newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
+                lid = (r.get("listing_id") or "").strip()
                 name = (r.get("name") or "").strip()
-                title = (r.get("title") or "").lower()
-                if not name:
-                    continue
-                if "superfood" in name.lower() or "superfood" in title:
-                    zone = "Superfood"
-                elif "plunge" in name.lower() or "bbq" in name.lower() or "hammock" in title:
-                    zone = "Plunge Garden"
-                else:
-                    zone = "Eagle Beach"
-                rate = float(r.get("base_rate") or 140)
-                units.append((name, zone, rate))
-    return units or [
-        ("Plunge BBQ Studio", "Plunge Garden", 140.0),
-        ("Beach Condo A", "Eagle Beach", 170.0),
-        ("Superfood Modern 1BR", "Superfood", 170.0),
-        ("Paradise Villa", "Eagle Beach", 350.0),
-    ]
+                if lid and name:
+                    rows.append({
+                        "listing_id": lid,
+                        "name": name,
+                        "title": (r.get("title") or name).strip(),
+                        "type": (r.get("type") or "Studio").strip(),
+                        "base_rate": float(r.get("base_rate") or 140),
+                    })
+    return rows or [{
+        "listing_id": "31311548", "name": "Modern King Studio",
+        "title": "Modern studio with King Bed near the Beach",
+        "type": "Studio", "base_rate": 140.0,
+    }]
 
 
-def _messy_unit(name):
-    return random.choice([name, name.lower(), name.upper(), f"  {name} "])
+def _fold(line):
+    out = []
+    while len(line) > 75:
+        out.append(line[:75])
+        line = " " + line[75:]
+    out.append(line)
+    return "\r\n".join(out)
 
 
-def _messy_duration(val):
-    if random.random() < 0.06:
-        # Intentional data-entry typo outlier (must be scrubbed before averaging!)
-        return str(random.choice([420, 510, 600]))
-    if random.random() < 0.08:
-        return ""
-    return random.choice([f"{val:.1f}", f"{val:.0f} min", f"{val:.0f}m"])
+def _code():
+    return "HM" + "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(8))
 
 
-def _messy_rate(rate):
-    jitter = rate * random.uniform(0.92, 1.15)
-    return random.choice([f"${jitter:.0f}", f"{jitter:.0f} USD", f"{jitter:.0f}", ""])
+def _uid(lid):
+    tok = "".join(random.choice("0123456789abcdef") for _ in range(16))
+    return f"{lid}-{tok}@airbnb.com"
 
 
 def generate(n=None, spike=None, ts_override=None):
-    """Write a messy Aruba turnover batch CSV into data/incoming/ and return its path."""
-    units = _load_aruba_units()
-    n = n or random.randint(10, 18)
-    spike = (random.random() < 0.18) if spike is None else spike
-    now = ts_override or dt.datetime.now()
-    path = INCOMING / f"turnovers_{now:%Y%m%d_%H%M%S}_{random.randint(100,999)}.csv"
+    """Write a snapshot Airbnb iCal (.ics) feed batch into data/incoming/ and return its path."""
+    listings = _load_listings()
+    gap_surge = (random.random() < 0.18) if spike is None else spike
+    now = ts_override or dt.datetime.now(dt.timezone.utc)
+    today = now.date()
 
-    with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["ts", "unit", "zone", "cleaner", "turnover_min", "nightly_rate", "guest_note"])
-        for _ in range(n):
-            unit_name, zone, base_rate = random.choice(units)
-            # Normal Aruba turnover ~85 min; crunch spike ~142 min (threatening 3pm AST check-in)
-            mean_min = 142.0 if spike else 85.0
-            sd_min = 14.0 if spike else 11.0
-            raw_min = max(40.0, random.gauss(mean_min, sd_min))
-            note_pool = SPIKE_NOTES if spike else NORMAL_NOTES
-            w.writerow([
-                now.strftime(random.choice(DATE_FMTS)),
-                _messy_unit(unit_name),
-                random.choice(ZONE_VARIANTS[zone]),
-                random.choice(CLEANER_VARIANTS),
-                _messy_duration(raw_min),
-                _messy_rate(base_rate),
-                random.choice(note_pool),
-            ])
+    # Normal sync: 15-19 stays with typical 1-3n gaps on ~30% of listings
+    # Gap-surge sync (cancellations/staggered stays): 18-22 stays leaving 1-3n gaps on ~80% of listings
+    n_events = n or (random.randint(19, 23) if gap_surge else random.randint(15, 19))
+    chosen = random.sample(listings, min(n_events, len(listings)))
+
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    path = INCOMING / f"airbnb_ical_{now:%Y%m%d_%H%M%S}_{random.randint(100,999)}.ics"
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Airbnb Inc//Hosting Calendar 1.0//EN",
+        "CALSCALE:GREGORIAN",
+        "VERSION:2.0",
+        "X-WR-CALNAME:Aruba Stays Eagle Beach Portfolio",
+    ]
+
+    for u in chosen:
+        # ~10% of events in Airbnb iCal exports are owner blocks ("Airbnb (Not available)")
+        is_block = (not gap_surge) and (random.random() < 0.10)
+        offset = random.randint(1, 14)
+        ci = today + dt.timedelta(days=offset)
+        nights = random.choice([2, 3, 3, 4, 5, 6, 7])
+        co = ci + dt.timedelta(days=nights)
+
+        # Adjacent empty nights before next reservation: 1-3n gaps need discounted pricing
+        if is_block:
+            gap_nights = 0
+        elif gap_surge:
+            gap_nights = random.choice([1, 2, 2, 3, 3, 0])
+        else:
+            gap_nights = random.choice([0, 0, 0, 0, 1, 2, 3])
+
+        lines += [
+            "BEGIN:VEVENT",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{ci:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{co:%Y%m%d}",
+            f"UID:{_uid(u['listing_id'])}",
+            f"X-AIRBNB-LISTING-ID:{u['listing_id']}",
+            f"X-AIRBNB-UNIT:{u['name']}",
+            f"X-AIRBNB-GAP-NIGHTS:{gap_nights}",
+        ]
+        if is_block:
+            lines.append("SUMMARY:Airbnb (Not available)")
+        else:
+            code = _code()
+            phone4 = f"{random.randint(0, 9999):04d}"
+            lines.append("SUMMARY:Reserved")
+            lines.append(_fold(
+                f"DESCRIPTION:Reservation URL: https://www.airbnb.com/hosting/reservations/details/{code}"
+                f"\\nPhone Number (Last 4 Digits): {phone4}"
+            ))
+        lines.append("END:VEVENT")
+
+    lines.append("END:VCALENDAR")
+    path.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
     return path

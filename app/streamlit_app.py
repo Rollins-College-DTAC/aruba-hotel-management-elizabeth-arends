@@ -21,24 +21,24 @@ ROOT = Path(__file__).resolve().parent.parent
 LOCAL_DB = ROOT / "db" / "clean.sqlite"
 STEPS = ["generate", "extract", "clean", "load", "analyze", "jev_decide", "act"]
 STEP_META = {
-    "generate": ("1. Generate", "Messy CSV"),
+    "generate": ("1. Airbnb iCal", "Feed Pull (.ics)"),
     "extract": ("2. Extract", "TinyDB + Log"),
-    "clean": ("3. Clean", "Haiku Tag"),
+    "clean": ("3. Solve 3 Jobs", "Crew·Gaps·Rev"),
     "load": ("4. Load", "SQLite"),
     "analyze": ("5. Analyze", "3 Methods"),
     "jev_decide": ("6. Jev (Sys 1)", "Route / Gate"),
     "act": ("7. Action", "Opus Draft"),
 }
 METHOD_LABELS = {
-    "mean_turnover_min": ("Method 1 · Descriptive", "Batch Mean Turnover", "min"),
-    "std_dev_turnover_min": ("Method 1 · Descriptive", "Batch Std Deviation", "min"),
-    "median_turnover_min": ("Method 1 · Descriptive", "Batch Median", "min"),
-    "trend_slope": ("Method 2 · Trend", "OLS Regression Slope", "min/batch"),
-    "z_latest": ("Method 3 · Anomaly", "Latest Batch Z-Score", "σ"),
+    "mean_gap_value_usd": ("Method 1 · Descriptive", "Mean 1–3n Gap Value", "USD / sync"),
+    "std_dev_gap_value_usd": ("Method 1 · Descriptive", "Gap Value Std Dev", "USD"),
+    "median_gap_value_usd": ("Method 1 · Descriptive", "Median 1–3n Gap Value", "USD"),
+    "trend_slope": ("Method 2 · Trend", "OLS Regression Slope", "USD / sync"),
+    "z_latest": ("Method 3 · Anomaly", "Latest Gap-Risk Z-Score", "σ"),
 }
 
 st.set_page_config(
-    page_title="Aruba Stays · Turnover & Gap Pulse",
+    page_title="Aruba Stays · Cleaners, Gap Pricing & Revenue",
     page_icon="🌴",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -412,7 +412,7 @@ def _render_topbar(clock_str, season_str, latest_run_id, latest_file):
               </svg>
             </div>
             <div>
-              <div class="brand-title">Aruba Stays <span style="font-weight:500;color:#5d7378">· Turnover &amp; Gap Pulse</span></div>
+              <div class="brand-title">Aruba Stays <span style="font-weight:500;color:#5d7378">· Cleaners, Gap Pricing &amp; Revenue</span></div>
               <div class="brand-sub">
                 <span class="live-dot"></span>
                 <span>Eagle Beach · Oranjestad</span>
@@ -458,13 +458,20 @@ def live():
     # Header bar
     _render_topbar(clock_str, season_str, latest_run_id, latest_file)
 
-    # Pull lightweight summary stats for the 6-card Aruba Pulse Strip
+    # Pull lightweight summary stats for the 6-card Aruba Pulse Strip (3 core host problems)
     batch_sql = (
-        "SELECT run_id, AVG(turnover_min) AS mean_turnover_min, "
-        "COUNT(*) AS n_units, AVG(nightly_rate) AS avg_rate, MAX(ts) AS ts "
+        "SELECT run_id, ROUND(SUM(gap_value_usd), 0) AS gap_value_usd, "
+        "SUM(CASE WHEN gap_nights > 0 THEN 1 ELSE 0 END) AS gap_count, "
+        "SUM(gap_nights) AS gap_nights, COUNT(*) AS bookings, "
+        "ROUND(SUM(est_revenue), 0) AS est_revenue, MAX(ts) AS ts "
         "FROM records GROUP BY run_id ORDER BY MIN(rowid)"
     )
     batches_df = q(batch_sql)
+    cleaner_split = q("SELECT cleaner, COUNT(*) AS jobs FROM records GROUP BY cleaner")
+    c_map = dict(zip(cleaner_split["cleaner"], cleaner_split["jobs"])) if not cleaner_split.empty else {}
+    jose_jobs, miguel_jobs = int(c_map.get("Jose", 0)), int(c_map.get("Miguel", 0))
+    total_jobs = max(1, jose_jobs + miguel_jobs)
+
     stats_latest = q(
         "SELECT method, value, formula FROM stats "
         "WHERE run_id = (SELECT run_id FROM stats ORDER BY rowid DESC LIMIT 1)"
@@ -478,45 +485,47 @@ def live():
     bingo_done, bingo_lines, bingo_pass, bingo_cells = _parse_bingo()
 
     n_batches = len(batches_df)
-    n_records = int(batches_df["n_units"].sum()) if not batches_df.empty else 0
-    mean_min = float(stat_map.get("mean_turnover_min", 0.0))
-    med_min = float(stat_map.get("median_turnover_min", 0.0))
+    n_records = int(batches_df["bookings"].sum()) if not batches_df.empty else 0
+    total_gaps = int(batches_df["gap_count"].sum()) if not batches_df.empty else 0
+    total_gap_nights = int(batches_df["gap_nights"].sum()) if not batches_df.empty else 0
+    total_gap_usd = float(batches_df["gap_value_usd"].sum()) if not batches_df.empty else 0.0
+    total_rev = float(batches_df["est_revenue"].sum()) if not batches_df.empty else 0.0
+    avg_adr = total_rev / max(1, int(q("SELECT COALESCE(SUM(nights), 1) AS n FROM records").iloc[0]["n"]))
     z_val = float(stat_map.get("z_latest", 0.0))
     n_actions = len(latest_actions)
     last_act_name = latest_actions.iloc[0]["action"] if n_actions else "None triggered"
     last_p_yes = float(latest_actions.iloc[0]["jev_p_yes"]) if n_actions else 0.0
     s1_cnt = int((moe_all["system_tier"] == "System 1").sum()) if not moe_all.empty else 0
     s2_cnt = int((moe_all["system_tier"] == "System 2").sum()) if not moe_all.empty else 0
-    pace_pct = min(100, max(10, int((mean_min / 150.0) * 100))) if mean_min else 0
 
     _render_html(
         f"""<div class="pulse-grid">
           <div class="p-card">
-            <div class="p-top"><span>Batches Processed</span><span>{n_records} rows</span></div>
-            <div class="p-val">{n_batches} <small>ETL runs</small></div>
-            <div class="p-sub">Updated {html.escape(latest_time)}</div>
+            <div class="p-top"><span>Est. Airbnb Revenue</span><span>{n_records} stays</span></div>
+            <div class="p-val">${total_rev:,.0f}</div>
+            <div class="p-sub">Avg ADR ${avg_adr:,.0f}/night · {n_batches} .ics syncs</div>
             <div class="mini-bar"><i style="width:{min(100, n_batches * 10)}%"></i></div>
           </div>
+          <div class="p-card amber">
+            <div class="p-top"><span>1–3n Gap Pricing</span><span>{total_gaps} gaps</span></div>
+            <div class="p-val" style="color:#8b5103">+${total_gap_usd:,.0f}</div>
+            <div class="p-sub">{total_gap_nights} nights · −25% / −20% / −15%</div>
+          </div>
           <div class="p-card">
-            <div class="p-top"><span>Mean Turnover</span><span>11a · 3p AST</span></div>
-            <div class="p-val">{mean_min:.1f} <small>min</small></div>
-            <div class="p-sub">Median {med_min:.1f} min · SD {float(stat_map.get('std_dev_turnover_min', 0)):.1f}m</div>
-            <div class="mini-bar"><i style="width:{pace_pct}%"></i></div>
+            <div class="p-top"><span>Cleaner Balance</span><span>2 crew</span></div>
+            <div class="p-val"><span style="color:#0d9488">J {jose_jobs}</span> <small>·</small> <span style="color:#d96236">M {miguel_jobs}</span></div>
+            <div class="p-sub">Jose {int(jose_jobs/total_jobs*100)}% · Miguel {int(miguel_jobs/total_jobs*100)}% balanced</div>
+            <div class="mini-bar"><i style="width:{int(jose_jobs/total_jobs*100)}%"></i></div>
           </div>
           <div class="p-card {'coral' if abs(z_val) > 2 else ''}">
-            <div class="p-top"><span>Latest Z-Score</span><span>±2.0σ gate</span></div>
+            <div class="p-top"><span>Gap Risk Z-Score</span><span>±2.0σ gate</span></div>
             <div class="p-val" style="{'color:#9d2820' if abs(z_val) > 2 else ''}">{z_val:+.2f} <small>σ</small></div>
-            <div class="p-sub">Slope {float(stat_map.get('trend_slope', 0)):+.2f} min/batch</div>
+            <div class="p-sub">Slope {float(stat_map.get('trend_slope', 0)):+,.0f} USD/sync</div>
           </div>
           <div class="p-card {'coral' if n_actions else ''}">
-            <div class="p-top"><span>Stat Actions</span><span>{'p_yes ' + f'{last_p_yes:.2f}' if n_actions else 'clear'}</span></div>
-            <div class="p-val" style="{'color:#9d2820' if n_actions else ''}">{'⚡ ' if n_actions else ''}{n_actions} <small>triggered</small></div>
+            <div class="p-top"><span>Actions &amp; MoE</span><span>{'p_yes ' + f'{last_p_yes:.2f}' if n_actions else 'Sys 1·2'}</span></div>
+            <div class="p-val" style="{'color:#9d2820' if n_actions else ''}">{'⚡ ' if n_actions else ''}{n_actions} <small>act · {s1_cnt}J/{s2_cnt}C</small></div>
             <div class="p-sub">{html.escape(last_act_name)}</div>
-          </div>
-          <div class="p-card amber">
-            <div class="p-top"><span>MoE Calls</span><span>Sys 1 · Sys 2</span></div>
-            <div class="p-val" style="color:#8b5103">{s1_cnt} <small>Jev</small> · {s2_cnt} <small>Claude</small></div>
-            <div class="p-sub">Haiku · Sonnet · Opus + Jev</div>
           </div>
           <div class="p-card {'ok' if bingo_pass else ''}">
             <div class="p-top"><span>Bingo Card</span><span>{'PASS' if bingo_pass else 'IN PROGRESS'}</span></div>
@@ -593,29 +602,32 @@ def live():
 
     # Segmented Navigation Tabs
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "Metric & Stats",
+        "Gap Pricing & Revenue Stats",
         f"Actions & Jev ({n_actions})",
         f"Models · MoE ({s1_cnt + s2_cnt})",
-        "Aruba Notes & Cleaning",
+        "Cleaners, Gaps & Revenue",
         "Files, SQL & Bingo",
     ])
 
     # ---------- TAB 1: Metric + 3 Statistical Methods + Formulas + SQL ----------
     with tab1:
-        batches = show_query("Batch mean turnover duration (ordered by load order MIN(rowid))", batch_sql)
+        batches = show_query("Recoverable 1–3 night gap revenue per Airbnb iCal sync batch (ordered by load order MIN(rowid))", batch_sql)
         if not batches.empty:
             batches["batch"] = range(1, len(batches) + 1)
             action_runs = set(latest_actions["run_id"]) if not latest_actions.empty else set()
             batches["status"] = batches["run_id"].map(lambda r: "Action triggered" if r in action_runs else "Normal")
 
             base = alt.Chart(batches).encode(
-                x=alt.X("batch:O", title="Batch # (Load Order)", axis=alt.Axis(labelAngle=0)),
-                y=alt.Y("mean_turnover_min:Q", title="Mean Turnover (min)", scale=alt.Scale(zero=False)),
+                x=alt.X("batch:O", title="Airbnb Feed Sync Batch # (Load Order)", axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("gap_value_usd:Q", title="1–3n Gap Value at Risk ($)", scale=alt.Scale(zero=True)),
                 tooltip=[
-                    alt.Tooltip("batch:O", title="Batch"),
+                    alt.Tooltip("batch:O", title="Sync Batch"),
                     alt.Tooltip("run_id:N", title="Run ID"),
-                    alt.Tooltip("mean_turnover_min:Q", title="Mean (min)", format=".1f"),
-                    alt.Tooltip("n_units:Q", title="Units"),
+                    alt.Tooltip("gap_value_usd:Q", title="1–3n Gap Value ($)", format=",.0f"),
+                    alt.Tooltip("gap_count:Q", title="Open 1–3n Gaps"),
+                    alt.Tooltip("gap_nights:Q", title="Empty Gap Nights"),
+                    alt.Tooltip("bookings:Q", title="Airbnb Stays"),
+                    alt.Tooltip("est_revenue:Q", title="Est. Revenue ($)", format=",.0f"),
                     alt.Tooltip("status:N", title="Status"),
                 ],
             )
@@ -637,11 +649,11 @@ def live():
                     legend=alt.Legend(title=None, orient="top", direction="horizontal"),
                 )
             )
-            # Subtle 120-min Aruba turnaround comfort reference line
-            rule = alt.Chart(pd.DataFrame({"y": [120]})).mark_rule(
+            mean_ref = round(float(batches["gap_value_usd"].mean()), 0)
+            rule = alt.Chart(pd.DataFrame({"y": [mean_ref]})).mark_rule(
                 color="#e5a935", strokeDash=[5, 4], strokeWidth=1.4
             ).encode(y="y:Q")
-            rule_lbl = alt.Chart(pd.DataFrame({"y": [120], "lbl": ["120m turnaround alert line"]})).mark_text(
+            rule_lbl = alt.Chart(pd.DataFrame({"y": [mean_ref], "lbl": [f"Baseline avg (${mean_ref:,.0f})"]})).mark_text(
                 align="left", dx=6, dy=-7, fontSize=11, color="#8b5103", fontWeight=600
             ).encode(y="y:Q", text="lbl:N")
 
@@ -721,7 +733,7 @@ def live():
               </div>
               <div class="tier-card tier-s2">
                 <div class="tier-title"><span>🧠 System 2 · Claude MoE Router</span><span class="pill pill-teal">{s2_cnt} calls</span></div>
-                <div class="tier-body">App-level Mixture of Experts: <b>Haiku</b> tags free-text Aruba guest notes in bulk, <b>Sonnet</b> writes 3-sentence stat summaries, and <b>Opus</b> drafts urgent WhatsApp crew alerts.</div>
+                <div class="tier-body">App-level Mixture of Experts: <b>Haiku</b> extracts structured amenities from raw Airbnb listing titles, <b>Sonnet</b> writes 3-sentence portfolio summaries, and <b>Opus</b> drafts urgent WhatsApp crew alerts.</div>
               </div>
             </div>"""
         )
@@ -752,54 +764,58 @@ def live():
             st.altair_chart(moe_chart, use_container_width=True)
             st.dataframe(m_df, use_container_width=True, hide_index=True)
 
-    # ---------- TAB 4: Aruba Guest Notes & Cleaning ----------
+    # ---------- TAB 4: The 3 Problems — Cleaners, 1-3n Gap Pricing & Revenue ----------
     with tab4:
         col_z, col_s = st.columns(2)
         with col_z:
-            zone_sql = (
-                "SELECT zone, cleaner, COUNT(*) AS turnovers, "
-                "ROUND(AVG(turnover_min), 1) AS avg_min, ROUND(AVG(nightly_rate), 0) AS avg_rate "
+            crew_sql = (
+                "SELECT zone, cleaner, COUNT(*) AS assigned_jobs, "
+                "ROUND(SUM(est_revenue), 0) AS est_revenue "
                 "FROM records GROUP BY zone, cleaner ORDER BY zone, cleaner"
             )
-            z_df = show_query("Cleaned turnover pace by Aruba zone & cleaner", zone_sql)
+            z_df = show_query("Problem 1 — Balanced cleaner assignment (Jose vs. Miguel) by Aruba zone", crew_sql)
             if not z_df.empty:
                 z_chart = alt.Chart(z_df).mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5).encode(
                     x=alt.X("zone:N", title=None, axis=alt.Axis(labelAngle=0)),
                     xOffset="cleaner:N",
-                    y=alt.Y("avg_min:Q", title="Avg Turnover (min)"),
+                    y=alt.Y("assigned_jobs:Q", title="Assigned Cleaning Jobs"),
                     color=alt.Color(
                         "cleaner:N",
                         scale=alt.Scale(domain=["Jose", "Miguel"], range=["#0d9488", "#d96236"]),
-                        legend=alt.Legend(title="Crew", orient="top", direction="horizontal"),
+                        legend=alt.Legend(title="Cleaner", orient="top", direction="horizontal"),
                     ),
-                    tooltip=["zone", "cleaner", "turnovers", "avg_min", "avg_rate"],
-                ).properties(height=230).configure_view(
+                    tooltip=["zone", "cleaner", "assigned_jobs", alt.Tooltip("est_revenue:Q", format=",.0f")],
+                ).properties(height=240).configure_view(
                     stroke="#e8e3d9", fill="#ffffff"
                 ).configure_axis(gridColor="#f2eee6", labelColor="#163035", titleColor="#5d7378")
                 st.altair_chart(z_chart, use_container_width=True)
                 st.dataframe(z_df, use_container_width=True, hide_index=True)
 
         with col_s:
-            sent_sql = (
-                "SELECT sentiment, topic, COUNT(*) AS notes "
-                "FROM records WHERE guest_note != '' GROUP BY sentiment, topic ORDER BY notes DESC"
+            gap_sql = (
+                "SELECT gap_nights || ' night (−' || CAST(ROUND(gap_discount * 100) AS INT) || '%)' AS gap_tier, "
+                "COUNT(*) AS gaps, ROUND(AVG(base_rate), 0) AS avg_base, "
+                "ROUND(AVG(gap_suggested_rate), 0) AS avg_suggested, ROUND(SUM(gap_value_usd), 0) AS recoverable_usd "
+                "FROM records WHERE gap_nights > 0 GROUP BY gap_nights ORDER BY gap_nights"
             )
-            sent_df = show_query("Free-text Aruba guest notes tagged by Haiku expert", sent_sql)
-            if not sent_df.empty:
-                s_chart = alt.Chart(sent_df).mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5).encode(
-                    y=alt.Y("topic:N", title=None, sort="-x", axis=alt.Axis(labelLimit=160, labelOverlap=False)),
-                    x=alt.X("notes:Q", title="Guest Notes"),
-                    color=alt.Color(
-                        "sentiment:N",
-                        scale=alt.Scale(domain=["positive", "neutral", "negative"], range=["#0d9488", "#d6cfc2", "#e14d43"]),
-                        legend=alt.Legend(title="Sentiment", orient="top", direction="horizontal"),
-                    ),
-                    tooltip=["topic", "sentiment", "notes"],
-                ).properties(height=250).configure_view(
+            g_df = show_query("Problem 2 — 1–3 night gap pricing tiers (−25% / −20% / −15%)", gap_sql)
+            if not g_df.empty:
+                s_chart = alt.Chart(g_df).mark_bar(cornerRadiusTopRight=5, cornerRadiusBottomRight=5, color="#e5a935").encode(
+                    y=alt.Y("gap_tier:N", title=None, axis=alt.Axis(labelLimit=180, labelOverlap=False)),
+                    x=alt.X("recoverable_usd:Q", title="Recoverable Gap Revenue ($)"),
+                    tooltip=["gap_tier", "gaps", "avg_base", "avg_suggested", alt.Tooltip("recoverable_usd:Q", format=",.0f")],
+                ).properties(height=240).configure_view(
                     stroke="#e8e3d9", fill="#ffffff"
                 ).configure_axis(gridColor="#f2eee6", labelColor="#163035", titleColor="#5d7378")
                 st.altair_chart(s_chart, use_container_width=True)
-                st.dataframe(sent_df, use_container_width=True, hide_index=True)
+                st.dataframe(g_df, use_container_width=True, hide_index=True)
+
+        rev_sql = (
+            "SELECT unit_type, amenity_focus, COUNT(*) AS stays, SUM(nights) AS booked_nights, "
+            "ROUND(SUM(est_revenue), 0) AS est_revenue, ROUND(SUM(est_revenue) / SUM(nights), 0) AS adr "
+            "FROM records GROUP BY unit_type, amenity_focus ORDER BY est_revenue DESC"
+        )
+        st.dataframe(show_query("Problem 3 — Revenue & ADR figures estimated from Airbnb iCal + listing base rates", rev_sql), use_container_width=True, hide_index=True)
 
     # ---------- TAB 5: Files, Pipeline Run Log & Visual Bingo Card ----------
     with tab5:

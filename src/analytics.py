@@ -1,11 +1,11 @@
-"""Three statistical methods over cleaned Aruba turnover batches.
+"""Three statistical methods over Airbnb iCal sync batches (Cleaners · 1-3n Gaps · Revenue).
 
-Method 1 — Descriptive: batch mean & sample standard deviation
-Method 2 — Trend:       ordinary least-squares regression slope across load-ordered batches
-Method 3 — Anomaly:     z-score of the latest batch mean vs. prior batch history
+Key Metric: Recoverable 1-3 night gap revenue (`gap_value_usd`) per Airbnb sync batch,
+tracked alongside estimated portfolio revenue (`est_revenue`) and Jose/Miguel cleaner balance.
 
-Note: Batches are ordered by MIN(rowid) (load order), NOT ts, because minute-truncated
-timestamps can scramble batch sequence and corrupt the z-score baseline.
+Method 1 — Descriptive: mean, sample std dev, and median of 1-3n gap value ($)
+Method 2 — Trend:       OLS linear regression slope across load-ordered batches (`MIN(rowid)`)
+Method 3 — Anomaly:     z-score of the latest Airbnb sync batch vs. prior batch history
 """
 import numpy as np
 import pandas as pd
@@ -13,8 +13,10 @@ import pandas as pd
 from .runlog import conn, now
 
 BATCH_SQL = (
-    "SELECT run_id, AVG(turnover_min) AS mean_turnover_min, "
-    "COUNT(*) AS n_units, AVG(nightly_rate) AS avg_rate, MAX(ts) AS ts "
+    "SELECT run_id, ROUND(SUM(gap_value_usd), 0) AS gap_value_usd, "
+    "SUM(CASE WHEN gap_nights > 0 THEN 1 ELSE 0 END) AS gap_count, "
+    "SUM(gap_nights) AS gap_nights, COUNT(*) AS bookings, "
+    "ROUND(SUM(est_revenue), 0) AS est_revenue, MAX(ts) AS ts "
     "FROM records GROUP BY run_id ORDER BY MIN(rowid)"
 )
 
@@ -24,20 +26,23 @@ def analyze(run_id):
         batches = pd.read_sql(BATCH_SQL, c)
 
     if batches.empty:
-        return {"mean_turnover_min": 0.0, "std_dev_turnover_min": 0.0, "trend_slope": 0.0, "z_latest": 0.0}
+        return {
+            "mean_gap_value_usd": 0.0, "std_dev_gap_value_usd": 0.0,
+            "median_gap_value_usd": 0.0, "trend_slope": 0.0, "z_latest": 0.0,
+        }
 
-    y = batches["mean_turnover_min"].to_numpy(dtype=float)
+    y = batches["gap_value_usd"].to_numpy(dtype=float)
     out = []
 
-    # Method 1: Descriptive statistics (mean + sample std dev + median)
+    # Method 1: Descriptive
     mu = float(np.mean(y))
     sd = float(np.std(y, ddof=1)) if len(y) > 1 else 0.0
     med = float(np.median(y))
-    out.append(("mean_turnover_min", mu, r"\bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i", BATCH_SQL))
-    out.append(("std_dev_turnover_min", sd, r"s=\sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i-\bar{x})^2}", BATCH_SQL))
-    out.append(("median_turnover_min", med, r"\tilde{x}=\operatorname{median}(x_1,\dots,x_n)", BATCH_SQL))
+    out.append(("mean_gap_value_usd", mu, r"\bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i", BATCH_SQL))
+    out.append(("std_dev_gap_value_usd", sd, r"s=\sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i-\bar{x})^2}", BATCH_SQL))
+    out.append(("median_gap_value_usd", med, r"\tilde{x}=\operatorname{median}(x_1,\dots,x_n)", BATCH_SQL))
 
-    # Method 2: Trend (least-squares linear regression slope per batch)
+    # Method 2: Trend (least-squares slope across load-ordered sync batches)
     slope = 0.0
     if len(y) > 2:
         x = np.arange(len(y), dtype=float)
@@ -49,7 +54,7 @@ def analyze(run_id):
         BATCH_SQL,
     ))
 
-    # Method 3: Anomaly detection (z-score of latest batch vs. prior history)
+    # Method 3: Anomaly (z-score of latest Airbnb sync batch vs. prior history)
     z_latest = 0.0
     if len(y) > 3:
         hist = y[:-1]

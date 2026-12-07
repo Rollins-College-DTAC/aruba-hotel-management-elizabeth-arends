@@ -1,130 +1,171 @@
-"""Clean raw TinyDB turnover records and tag Aruba guest notes via the Haiku expert."""
+"""Normalize Airbnb iCal events from TinyDB and solve the 3 Aruba host problems:
+
+1. Cleaner assignment: balance Jose vs. Miguel by daily job load across the 44 units.
+2. 1-3 night gap pricing: apply -25% (1n) / -20% (2n) / -15% (3n) off unit base_rate.
+3. Revenue figures: estimate stay revenue (base_rate × nights) since Airbnb iCal omits prices.
+
+Also uses Claude Haiku (System 2) to classify each Airbnb listing title into an amenity focus.
+"""
 import csv
 import json
 import re
+from collections import defaultdict
 import pandas as pd
 from tinydb import Query, TinyDB
 
-from .config import (
-    LISTINGS_CSV,
-    MAX_PLAUSIBLE_TURNOVER_MIN,
-    MIN_PLAUSIBLE_TURNOVER_MIN,
-    TINYDB_PATH,
-)
+from .config import LISTINGS_CSV, TINYDB_PATH
 from .moe_router import ask
 
-ZONE_MAP = {
-    "eagle beach": "Eagle Beach",
-    "eagle bch": "Eagle Beach",
-    "superfood": "Superfood",
-    "superfood plaza": "Superfood",
-    "superfood walk": "Superfood",
-    "plunge garden": "Plunge Garden",
-    "plunge pool": "Plunge Garden",
-    "plunge bbq": "Plunge Garden",
-}
-
-CLEANER_MAP = {
-    "jose": "Jose",
-    "miguel": "Miguel",
-}
+CODE_RE = re.compile(r"/details/([A-Z0-9]{6,})")
+GAP_DISCOUNT = {1: 0.25, 2: 0.20, 3: 0.15}
+CLEANERS = ["Jose", "Miguel"]
 
 
-def _canonical_units():
-    mapping = {}
+def _listing_catalog():
+    cat = {}
     if LISTINGS_CSV.exists():
         with LISTINGS_CSV.open(newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
+                lid = (r.get("listing_id") or "").strip()
                 name = (r.get("name") or "").strip()
-                if name:
-                    mapping[name.lower()] = name
-    return mapping
+                title = (r.get("title") or name).strip()
+                utype = (r.get("type") or "Studio").strip()
+                rate = float(r.get("base_rate") or 140)
+                if not lid:
+                    continue
+                low = f"{name} {title}".lower()
+                if "superfood" in low:
+                    zone = "Superfood"
+                elif "plunge" in low or "bbq" in low or "hammock" in low:
+                    zone = "Plunge Garden"
+                else:
+                    zone = "Eagle Beach"
+                cat[lid] = {"unit": name, "title": title, "unit_type": utype, "base_rate": rate, "zone": zone}
+    return cat
 
 
-def _parse_num(v):
-    m = re.search(r"[\d.]+", str(v or ""))
-    return float(m.group()) if m else None
+def _fallback_amenity(title):
+    low = (title or "").lower()
+    if "plunge" in low:
+        return "Plunge Pool"
+    if "bbq" in low or "grill" in low or "hammock" in low:
+        return "BBQ & Hammock"
+    if "villa" in low:
+        return "Private Villa"
+    if "superfood" in low:
+        return "Superfood Walk"
+    if "pool" in low:
+        return "Pool View"
+    return "Eagle Beach Walk"
 
 
-def _fallback_tag(note):
-    """Deterministic keyword fallback when Claude runs in dry-run mode (no API key)."""
-    txt = (note or "").lower()
-    if not txt.strip():
-        return {"sentiment": "neutral", "topic": "other"}
-    if any(w in txt for w in ("delayed", "waited", "not ready", "slow", "3:50")):
-        return {"sentiment": "negative", "topic": "checkin_delay"}
-    if any(w in txt for w in ("ac ", "dripping", "leak")):
-        return {"sentiment": "negative", "topic": "ac_maintenance"}
-    if any(w in txt for w in ("sand", "wet", "grease", "sticky", "trash", "missing")):
-        return {"sentiment": "negative", "topic": "cleanliness"}
-    if any(w in txt for w in ("plunge", "bbq", "hammock", "pool")):
-        return {"sentiment": "positive", "topic": "pool_bbq"}
-    if any(w in txt for w in ("spotless", "clean", "loved", "great", "easy", "five stars")):
-        return {"sentiment": "positive", "topic": "praise"}
-    return {"sentiment": "neutral", "topic": "other"}
+def _assign_cleaner(day, daily_loads, total_loads):
+    """Pick Jose or Miguel: fewest jobs on `day`, then fewest total jobs in this batch."""
+    best = min(CLEANERS, key=lambda c: (daily_loads[(day, c)], total_loads[c], c))
+    daily_loads[(day, best)] += 1
+    total_loads[best] += 1
+    return best
 
 
 def transform(run_id):
     db = TinyDB(TINYDB_PATH)
     raw = db.table("raw")
     Q = Query()
-    rows = raw.search(Q._cleaned == False)
-    if not rows:
+    events = raw.search(Q._cleaned == False)
+    if not events:
         db.close()
         return pd.DataFrame()
 
-    df = pd.DataFrame(rows)
-    unit_map = _canonical_units()
+    catalog = _listing_catalog()
+    daily_loads = defaultdict(int)
+    total_loads = defaultdict(int)
+    parsed = []
 
-    # Normalize timestamps, canonical names, and numeric fields
-    df["ts"] = pd.to_datetime(df["ts"], format="mixed", errors="coerce")
-    df["unit"] = df["unit"].fillna("").astype(str).str.strip().str.lower().map(
-        lambda s: unit_map.get(s, s.title() if s else "Unknown Unit")
-    )
-    df["zone"] = df["zone"].fillna("").astype(str).str.strip().str.lower().map(ZONE_MAP).fillna("Eagle Beach")
-    df["cleaner"] = df["cleaner"].fillna("").astype(str).str.strip().str.lower().map(CLEANER_MAP).fillna("Unassigned")
+    for ev in events:
+        summary = (ev.get("SUMMARY") or "").strip()
+        if "not available" in summary.lower():
+            continue  # Skip Airbnb owner blocks
 
-    # Scrub typo outliers (> 240 min or < 20 min) BEFORE computing batch median
-    df["turnover_min"] = df["turnover_min"].map(_parse_num)
-    outlier_mask = (df["turnover_min"] > MAX_PLAUSIBLE_TURNOVER_MIN) | (df["turnover_min"] < MIN_PLAUSIBLE_TURNOVER_MIN)
-    df.loc[outlier_mask, "turnover_min"] = None
-    med_turn = df["turnover_min"].median()
-    df["turnover_min"] = df["turnover_min"].fillna(med_turn if pd.notna(med_turn) else 85.0)
+        lid = (ev.get("X-AIRBNB-LISTING-ID") or "").strip()
+        meta = catalog.get(lid, {})
+        unit = meta.get("unit") or (ev.get("X-AIRBNB-UNIT") or "Unknown Unit").strip()
+        title = meta.get("title") or unit
+        unit_type = meta.get("unit_type") or "Studio"
+        zone = meta.get("zone") or "Eagle Beach"
+        base_rate = float(meta.get("base_rate") or 140.0)
 
-    df["nightly_rate"] = df["nightly_rate"].map(_parse_num)
-    med_rate = df["nightly_rate"].median()
-    df["nightly_rate"] = df["nightly_rate"].fillna(med_rate if pd.notna(med_rate) else 150.0)
+        desc = ev.get("DESCRIPTION") or ""
+        m = CODE_RE.search(desc)
+        code = m.group(1) if m else "AIRBNB"
 
-    df["guest_note"] = df["guest_note"].fillna("").astype(str).str.strip()
-    df = df.dropna(subset=["ts"]).drop_duplicates(subset=["ts", "unit", "cleaner", "turnover_min", "guest_note"])
+        gap_n = int(ev.get("X-AIRBNB-GAP-NIGHTS") or 0)
+        discount = GAP_DISCOUNT.get(gap_n, 0.0)
+        suggested_rate = round(base_rate * (1.0 - discount)) if gap_n in GAP_DISCOUNT else 0.0
+        gap_value = round(suggested_rate * gap_n, 2) if gap_n in GAP_DISCOUNT else 0.0
 
-    # System 2 (Haiku expert): batch-classify all free-text Aruba guest notes
-    notes = df["guest_note"].tolist()
-    reply = ask(
-        "clean",
-        run_id,
-        "For each Aruba vacation rental guest note, return a JSON list of objects "
-        '{"sentiment": "positive"|"neutral"|"negative", '
-        '"topic": "cleanliness"|"pool_bbq"|"ac_maintenance"|"checkin_delay"|"praise"|"other"}. '
-        "Return ONLY valid JSON.\n" + json.dumps(notes),
-    )
-    try:
-        tags = json.loads(reply)
-        if not isinstance(tags, list) or len(tags) != len(notes):
-            raise ValueError("tag length mismatch")
-    except (json.JSONDecodeError, ValueError):
-        tags = [_fallback_tag(n) for n in notes]
+        ci_raw = (ev.get("DTSTART") or "").strip()
+        cleaner = _assign_cleaner(ci_raw, daily_loads, total_loads)
 
-    df["sentiment"] = [t.get("sentiment", "neutral") for t in tags]
-    df["topic"] = [t.get("topic", "other") for t in tags]
+        parsed.append({
+            "ts": ev.get("DTSTAMP"),
+            "uid": ev.get("UID"),
+            "listing_id": lid,
+            "unit": unit,
+            "unit_type": unit_type,
+            "zone": zone,
+            "cleaner": cleaner,
+            "reservation_code": code,
+            "check_in": ci_raw,
+            "check_out": (ev.get("DTEND") or "").strip(),
+            "base_rate": base_rate,
+            "gap_nights": gap_n if gap_n in GAP_DISCOUNT else 0,
+            "gap_discount": discount,
+            "gap_suggested_rate": suggested_rate,
+            "gap_value_usd": gap_value,
+            "listing_title": title,
+            "source_file": ev.get("_file"),
+            "run_id": run_id,
+        })
 
     raw.update({"_cleaned": True}, Q._cleaned == False)
     db.close()
 
-    df["source_file"] = df["_file"]
-    df["run_id"] = run_id
+    if not parsed:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(parsed)
+    df["ts"] = pd.to_datetime(df["ts"], format="mixed", errors="coerce")
+    df["check_in_dt"] = pd.to_datetime(df["check_in"], format="%Y%m%d", errors="coerce")
+    df["check_out_dt"] = pd.to_datetime(df["check_out"], format="%Y%m%d", errors="coerce")
+    df = df.dropna(subset=["ts", "check_in_dt", "check_out_dt"]).drop_duplicates(subset=["uid"])
+
+    df["nights"] = (df["check_out_dt"] - df["check_in_dt"]).dt.days.clip(lower=1)
+    df["check_in"] = df["check_in_dt"].dt.strftime("%Y-%m-%d")
+    df["check_out"] = df["check_out_dt"].dt.strftime("%Y-%m-%d")
+    df["est_revenue"] = (df["nights"] * df["base_rate"]).fillna(0.0).round(2)
+
+    # System 2 (Claude Haiku): classify each Airbnb listing title into an Aruba amenity focus
+    titles = df["listing_title"].tolist()
+    reply = ask(
+        "clean",
+        run_id,
+        "For each Airbnb listing title in Aruba, classify its primary selling amenity into ONE of: "
+        '["Plunge Pool", "BBQ & Hammock", "Superfood Walk", "Pool View", "Private Villa", "Eagle Beach Walk"]. '
+        "Return ONLY a JSON list of strings.\n" + json.dumps(titles),
+    )
+    try:
+        tags = json.loads(reply)
+        if not isinstance(tags, list) or len(tags) != len(titles):
+            raise ValueError("length mismatch")
+    except (json.JSONDecodeError, ValueError):
+        tags = [_fallback_amenity(t) for t in titles]
+
+    df["amenity_focus"] = [str(x).strip() for x in tags]
+
     cols = [
-        "ts", "unit", "zone", "cleaner", "turnover_min", "nightly_rate",
-        "guest_note", "sentiment", "topic", "source_file", "run_id",
+        "ts", "listing_id", "unit", "unit_type", "zone", "cleaner", "reservation_code",
+        "check_in", "check_out", "nights", "base_rate", "est_revenue",
+        "gap_nights", "gap_discount", "gap_suggested_rate", "gap_value_usd",
+        "amenity_focus", "listing_title", "source_file", "run_id",
     ]
     return df[cols]

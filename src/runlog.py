@@ -1,4 +1,4 @@
-"""SQLite schema and step-level run logging for Aruba Turnover & Gap Pulse."""
+"""SQLite schema and step-level run logging for Aruba Stays (Cleaners · Gap Pricing · Revenue)."""
 import datetime as dt
 import sqlite3
 
@@ -48,14 +48,23 @@ CREATE TABLE IF NOT EXISTS stats (
 
 CREATE TABLE IF NOT EXISTS records (
     ts TEXT,
+    listing_id TEXT,
     unit TEXT,
+    unit_type TEXT,
     zone TEXT,
     cleaner TEXT,
-    turnover_min REAL,
-    nightly_rate REAL,
-    guest_note TEXT,
-    sentiment TEXT,
-    topic TEXT,
+    reservation_code TEXT,
+    check_in TEXT,
+    check_out TEXT,
+    nights INT,
+    base_rate REAL,
+    est_revenue REAL,
+    gap_nights INT,
+    gap_discount REAL,
+    gap_suggested_rate REAL,
+    gap_value_usd REAL,
+    amenity_focus TEXT,
+    listing_title TEXT,
     source_file TEXT,
     run_id TEXT
 );
