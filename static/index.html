@@ -1691,7 +1691,46 @@ function relTime(isoStr) {
   return t("{n}d ago", { n: Math.round(hrs / 24) });
 }
 
+const IS_STREAMLIT = window.parent !== window && (location.pathname.includes("/component/") || location.search.includes("streamlitUrl"));
+let _stReadyResolve;
+const _stReady = IS_STREAMLIT ? new Promise(r => { _stReadyResolve = r; }) : null;
+let _stSeq = 0;
+let _stQueue = Promise.resolve();
+const _stPending = new Map();
+
+if (IS_STREAMLIT) {
+  window.addEventListener("message", ev => {
+    const msg = ev.data;
+    if (!msg || msg.type !== "streamlit:render") return;
+    if (_stReadyResolve) { _stReadyResolve(); _stReadyResolve = null; }
+    const res = msg.args && msg.args.res;
+    if (res && _stPending.has(res.id)) {
+      const { resolve, reject } = _stPending.get(res.id);
+      _stPending.delete(res.id);
+      if (res.status >= 400) reject(new Error((res.data && res.data.error) || "Request failed"));
+      else resolve(res.data);
+    }
+  });
+  window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
+  window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 900 }, "*");
+}
+
 async function api(path, opts = {}) {
+  if (IS_STREAMLIT) {
+    await _stReady;
+    const run = () => new Promise((resolve, reject) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${++_stSeq}`;
+      _stPending.set(id, { resolve, reject });
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setComponentValue",
+        value: { id, method: opts.method || "GET", path, body: opts.body ?? null },
+      }, "*");
+    });
+    const p = _stQueue.then(run, run);
+    _stQueue = p.catch(() => {});
+    return p;
+  }
   const r = await fetch(path, { method: opts.method || "GET", headers: { "Content-Type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || r.statusText);
