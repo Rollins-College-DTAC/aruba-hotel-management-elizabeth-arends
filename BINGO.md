@@ -37,7 +37,7 @@
 | ROUTINE | ✅ | docs/ROUTINE.md |
 | GH_ACTIONS | ✅ | .github/workflows/etl.yml |
 | STREAMLIT_CLOUD | ✅ | README.md |
-| VIDEO_30S | ✅ | Aruba Turnover & Gap Pulse.mp4 |
+| VIDEO_30S | ✅ | video/overview.mp4 |
 | DOCS | ✅ | README.md |
 | SNOWFLAKE | ⬜ | — |
 
