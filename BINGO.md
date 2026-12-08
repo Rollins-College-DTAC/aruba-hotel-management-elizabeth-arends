@@ -1,4 +1,4 @@
-# Bingo Card — airbnb
+# Bingo Card — aruba-hotel-management-elizabeth-arends
 
 **25/25 squares** · need 20 + all ★ core · **12 bingo line(s)** · **PASS**
 
@@ -17,7 +17,7 @@
 | AGENT_LOOP | ✅ | app.py |
 | FILE_INGEST | ✅ | listings.py |
 | TINYDB | ✅ | src/transform.py |
-| FILENAME_LOG | ✅ | app/streamlit_app.py |
+| FILENAME_LOG | ✅ | src/runlog.py |
 | INTERVAL_ETL | ✅ | app.py |
 | FAKE_DATA | ✅ | src/generate_fake_data.py |
 | CLEANING | ✅ | core.py |
@@ -27,12 +27,12 @@
 | SQL_SHOWN | ✅ | app/streamlit_app.py |
 | FORMULA_SHOWN | ✅ | app/streamlit_app.py |
 | FREE_GIT | ✅ | .git/ |
-| METHOD_DESC | ✅ | app/streamlit_app.py |
-| METHOD_TREND | ✅ | app/streamlit_app.py |
+| METHOD_DESC | ✅ | src/analytics.py |
+| METHOD_TREND | ✅ | src/analytics.py |
 | METHOD_ANOMALY | ✅ | test_core.py |
-| STAT_ACTION | ✅ | src/agent.py, app/streamlit_app.py |
-| JEV_DECIDE | ✅ | app/streamlit_app.py |
-| MOE_PANEL | ✅ | app/streamlit_app.py, src/moe_router.py |
+| STAT_ACTION | ✅ | src/config.py |
+| JEV_DECIDE | ✅ | src/config.py, src/runlog.py |
+| MOE_PANEL | ✅ | src/moe_router.py |
 | CLAUDE_API_ENV | ✅ | .env.example, src/config.py |
 | ROUTINE | ✅ | docs/ROUTINE.md |
 | GH_ACTIONS | ✅ | .github/workflows/etl.yml |
