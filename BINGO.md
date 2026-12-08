@@ -15,8 +15,8 @@
 | Square | Status | Evidence |
 |---|---|---|
 | AGENT_LOOP | ✅ | app.py |
-| FILE_INGEST | ✅ | listings.py |
-| TINYDB | ✅ | src/transform.py |
+| FILE_INGEST | ✅ | test_core.py |
+| TINYDB | ✅ | src/extract.py |
 | FILENAME_LOG | ✅ | src/runlog.py |
 | INTERVAL_ETL | ✅ | app.py |
 | FAKE_DATA | ✅ | src/generate_fake_data.py |
@@ -28,11 +28,11 @@
 | FORMULA_SHOWN | ✅ | app/streamlit_app.py |
 | FREE_GIT | ✅ | .git/ |
 | METHOD_DESC | ✅ | src/analytics.py |
-| METHOD_TREND | ✅ | src/analytics.py |
+| METHOD_TREND | ✅ | src/agent.py |
 | METHOD_ANOMALY | ✅ | test_core.py |
-| STAT_ACTION | ✅ | src/config.py |
-| JEV_DECIDE | ✅ | src/config.py, src/runlog.py |
-| MOE_PANEL | ✅ | src/moe_router.py |
+| STAT_ACTION | ✅ | src/agent.py, src/runlog.py |
+| JEV_DECIDE | ✅ | src/runlog.py |
+| MOE_PANEL | ✅ | src/runlog.py, src/moe_router.py |
 | CLAUDE_API_ENV | ✅ | .env.example, src/config.py |
 | ROUTINE | ✅ | docs/ROUTINE.md |
 | GH_ACTIONS | ✅ | .github/workflows/etl.yml |
