@@ -15,7 +15,7 @@
 | Square | Status | Evidence |
 |---|---|---|
 | AGENT_LOOP | ✅ | app.py |
-| FILE_INGEST | ✅ | sync.py |
+| FILE_INGEST | ✅ | test_core.py |
 | TINYDB | ✅ | src/extract.py |
 | FILENAME_LOG | ✅ | app/streamlit_app.py |
 | INTERVAL_ETL | ✅ | app.py |
@@ -30,7 +30,7 @@
 | METHOD_DESC | ✅ | app/streamlit_app.py |
 | METHOD_TREND | ✅ | app/streamlit_app.py |
 | METHOD_ANOMALY | ✅ | test_core.py |
-| STAT_ACTION | ✅ | src/agent.py, app/streamlit_app.py |
+| STAT_ACTION | ✅ | src/config.py, app/streamlit_app.py |
 | JEV_DECIDE | ✅ | app/streamlit_app.py |
 | MOE_PANEL | ✅ | app/streamlit_app.py, src/moe_router.py |
 | CLAUDE_API_ENV | ✅ | .env.example, src/config.py |
